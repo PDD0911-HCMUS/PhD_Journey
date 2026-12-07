@@ -21,12 +21,14 @@ RUN pip3 --version
 RUN pip install --upgrade pip setuptools
 
 # Cài PyTorch (tương thích CUDA 11.8)
-RUN pip install torch==2.2.2 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+RUN pip install torch==2.2.2 torchvision==0.17.2 torchaudio==2.2.2 --index-url https://download.pytorch.org/whl/cu118
 
 # (Optional) Thêm HuggingFace Transformers, tqdm, matplotlib,...
-RUN pip install transformers tqdm matplotlib
+COPY requirements.txt .
+RUN pip install -r requirements.txt
 
 # Tạo workspace
 WORKDIR /workspace
-# COPY requirements.txt .
-# RUN pip install -r requirements.txt
+
+EXPOSE 8009
+CMD ["uvicorn", "run:app", "--host", "0.0.0.0", "--port", "8009"]

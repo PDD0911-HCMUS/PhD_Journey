@@ -1,35 +1,31 @@
-import json
 import psycopg2
+from fastapi import APIRouter
+
 import config as args
-from flask_cors import CORS, cross_origin
-from flask import Blueprint, request, jsonify, send_from_directory
-import torch
 
 
-util_api = Blueprint('util', __name__)
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+router = APIRouter(tags=["utilities"])
 
-@util_api.route('/checkdb', methods = ['GET'])
-@cross_origin()
+
+@router.get("/checkdb")
 def check_db_connection():
+    conn = None
     try:
         conn = psycopg2.connect(args.ConfigDB.SQLALCHEMY_DATABASE_URI)
-        cursor = conn.cursor()
-        cursor.execute("SELECT version();")
-        record = cursor.fetchone()
-
-        statusConn = True
-        status = True
-        statusConnMess = f'Connected to the database. You are connected to - {record}'
-    except Exception as e:
-        statusConn = False
-        statusConnMess = f'Connect to the database failed. Error: {e}'
-        status = False
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT version();")
+            record = cursor.fetchone()
+        return {
+            "Data": True,
+            "Msg": f"Connected to the database. You are connected to - {record}",
+            "Status": True,
+        }
+    except Exception as exc:
+        return {
+            "Data": False,
+            "Msg": f"Connect to the database failed. Error: {exc}",
+            "Status": False,
+        }
     finally:
         if conn is not None:
             conn.close()
-    return jsonify(
-        Data = statusConn,
-        Msg = statusConnMess,
-        Status = status
-    ) 

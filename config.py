@@ -1,8 +1,8 @@
-from flask_sqlalchemy import SQLAlchemy
 import os
+from sqlalchemy import create_engine
+from sqlalchemy.orm import scoped_session, sessionmaker
 
 pwd = os.getcwd()
-db = SQLAlchemy()
 
 class ConfigApp:
     domain = "localhost"
@@ -11,14 +11,31 @@ class ConfigApp:
     
 
 class ConfigDB:
-    HOSTNAME = "localhost"
-    DATABASE = "RetrievalSystemTraffic"
-    USERNAME = "postgres"
-    # PASSWORD = "123456"
-    PASSWORD = "09111997"
-    PORT = 5432 #5432 for Local #5433 for csMachine
-    SQLALCHEMY_DATABASE_URI = f"postgresql://{USERNAME}:{PASSWORD}@{HOSTNAME}:{PORT}/{DATABASE}"
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    HOSTNAME = os.getenv("DB_HOST", "localhost")
+    DATABASE = os.getenv("DB_NAME", "RetrievalSystemTraffic")
+    USERNAME = os.getenv("DB_USER", "postgres")
+    PASSWORD = os.getenv("DB_PASSWORD", "")
+    PORT = int(os.getenv("DB_PORT", "5432"))
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL",
+        f"postgresql://{USERNAME}:{PASSWORD}@{HOSTNAME}:{PORT}/{DATABASE}",
+    )
+
+
+class Database:
+    """Small SQLAlchemy facade preserving the existing ``db.session`` API."""
+
+    def __init__(self, database_uri):
+        self.engine = create_engine(database_uri, pool_pre_ping=True)
+        self.session = scoped_session(
+            sessionmaker(bind=self.engine, autoflush=False, autocommit=False)
+        )
+
+    def remove(self):
+        self.session.remove()
+
+
+db = Database(ConfigDB.SQLALCHEMY_DATABASE_URI)
 
 class ConfigAPI:
     access_token_time = 15
@@ -39,13 +56,13 @@ class ConfigData:
     hybrid_encoder_valid = os.path.join(root, 'VisualGenome', 'anno_rg/val_data.json')
 
     #For IRESGController
-    # iresg_train = os.path.join(root, 'VisualGenome', 'anno_iresg/train.json')
+    iresg_train = os.path.join(root, 'VisualGenome', 'anno_iresg/train.json')
     iresg_valid = os.path.join(root, 'VisualGenome', 'anno_iresg/valid.json')
     # iresg_test = os.path.join(root, 'VisualGenome', 'anno_iresg/test.json')
     # iresg_rel = os.path.join(root, 'VisualGenome', 'anno_reltr/rel.json')
     iresg_anno = os.path.join(root, 'VisualGenome', 'Rev_v2.json')
 
-    iresg_train = os.path.join(root, 'MSCOCO', 'anno_iresg/train.json')
+    # iresg_train = os.path.join(root, 'MSCOCO', 'anno_iresg/train.json')
     # iresg_valid = os.path.join(root, 'MSCOCO', 'anno_iresg/valid.json')
     iresg_test = os.path.join(root, 'MSCOCO', 'anno_iresg/test.json')
     iresg_rel = os.path.join(root, 'MSCOCO', 'anno_reltr/rel.json')

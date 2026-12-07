@@ -22,7 +22,7 @@ services:
               count: all
               capabilities: [gpu]
     ports:
-      - 8009:80
+      - 8009:8009
     # networks:
     #   - localhost
     stdin_open: true

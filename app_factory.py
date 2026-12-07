@@ -1,38 +1,53 @@
-from flask import Flask
-from config import ConfigDB, ConfigApp, db
-from extensions import jwt, cors
-import os
+from contextlib import asynccontextmanager
 
-# ==== Register blueprints ====
-from Controller.RelTRController import sgg_api
-from Controller.IRESGController import rev_v2_api
-from Controller.PageController import page_api
-from Controller.UserController import user_api
-from Controller.RoleController import role_api
-from Controller.UtilitiesController.ConnectDBController import util_api
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from config import db
+from Controller.IRESGController import router as rev_v2_router
+from Controller.PageController import router as page_router
+from Controller.RelTRController import router as sgg_router
+from Controller.RoleController import router as role_router
+from Controller.UserController import router as user_router
+from Controller.UtilitiesController.ConnectDBController import router as util_router
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    db.remove()
+
+
 def create_app():
-    app = Flask(__name__)
+    app = FastAPI(
+        title="PhD Journey API",
+        version="2.0.0",
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
-    # ==== Config ====
-    app.config['SQLALCHEMY_DATABASE_URI'] = ConfigDB.SQLALCHEMY_DATABASE_URI
-    app.config['CORS_HEADERS'] = 'Content-Type'
-    # JWT config (đặt thật sự bằng ENV ở production)
-    app.config["JWT_SECRET_KEY"] = os.environ["JWT_SECRET_KEY"]
-    app.config['JWT_TOKEN_LOCATION'] = ['headers']          # + 'cookies' nếu dùng refresh cookie
-    app.config['JWT_ACCESS_TOKEN_EXPIRES'] = 900            # 15 phút
+    @app.middleware("http")
+    async def remove_database_session(request, call_next):
+        try:
+            return await call_next(request)
+        finally:
+            db.remove()
 
-    # ==== Init extensions ====
-    db.init_app(app)
-    jwt.init_app(app)
-    cors.init_app(app, resources={r"/*": {"origins": "*"}})
+    app.include_router(sgg_router, prefix="/sgg")
+    app.include_router(rev_v2_router, prefix="/rev_v2")
+    app.include_router(page_router, prefix="/page")
+    app.include_router(util_router, prefix="/util")
+    app.include_router(user_router, prefix="/user")
+    app.include_router(role_router, prefix="/role")
 
-
-
-    app.register_blueprint(sgg_api,   url_prefix='/sgg')
-    app.register_blueprint(rev_v2_api,url_prefix='/rev_v2')
-    app.register_blueprint(page_api,  url_prefix='/page')
-    app.register_blueprint(util_api,  url_prefix='/util')
-    app.register_blueprint(user_api,  url_prefix='/user')
-    app.register_blueprint(role_api,  url_prefix='/role')
+    @app.get("/health", tags=["system"])
+    def health():
+        return {"status": "ok"}
 
     return app

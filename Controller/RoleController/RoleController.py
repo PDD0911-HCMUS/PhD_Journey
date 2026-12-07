@@ -1,43 +1,29 @@
-from Entities.schemas.user_schema import UserSchema
-from config import db
-from flask import request, jsonify, send_from_directory
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import select, insert
-import uuid
+from datetime import datetime
 import traceback
-from passlib.hash import bcrypt
-from flask_jwt_extended import create_access_token
+import uuid
+
+from pydantic import BaseModel, Field
+
+from config import db
 import Entities.entities as entity
-# from config_run import *
-from config import *
-from datetime import datetime, timedelta
+
+
+class CreateRoleRequest(BaseModel):
+    role_name: str = Field(alias="roleName")
+
 
 class RoleController:
-
-    def create(self):
+    def create(self, data: CreateRoleRequest):
         try:
-            data = request.get_json()
-            role_name = data['roleName']
-            ROLE = entity.Role
-
-            role = ROLE(
-                ID = uuid.uuid4(),
-                RoleName = role_name,
-                CreateAt = datetime.now(),
-                Active = True
+            role = entity.Role(
+                ID=uuid.uuid4(),
+                RoleName=data.role_name,
+                CreateAt=datetime.now(),
+                Active=True,
             )
             db.session.add(role)
             db.session.commit()
-
-            return jsonify(
-                Data = None,
-                Msg = "",
-                Status = True
-            )
-
-        except Exception as e:
-            return jsonify(
-                Data = None,
-                Msg = traceback.format_exc(),
-                Status = False
-            )
+            return {"Data": None, "Msg": "", "Status": True}
+        except Exception:
+            db.session.rollback()
+            return {"Data": None, "Msg": traceback.format_exc(), "Status": False}

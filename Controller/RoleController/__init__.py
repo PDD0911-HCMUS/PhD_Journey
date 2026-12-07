@@ -1,7 +1,9 @@
-from flask import Blueprint
+from fastapi import APIRouter
+
 from .RoleController import RoleController
 
-role_api = Blueprint('role', __name__)
+
+router = APIRouter(tags=["roles"])
 controller = RoleController()
 
-role_api.add_url_rule("/create", view_func=controller.create, methods=["POST"], strict_slashes=False)
+router.add_api_route("/create", controller.create, methods=["POST"])

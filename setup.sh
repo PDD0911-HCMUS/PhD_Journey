@@ -1,16 +1,10 @@
-#Export Python Path
-export PYTHONPATH=/home/duypd/ThisPC-DuyPC/SG-Retrieval:$PYTHONPATH
-echo $PYTHONPATH
+#!/usr/bin/env bash
+set -euo pipefail
 
-#Generate Entities 
-# python3 Entities/entities.py
+export PYTHONPATH="$(pwd):${PYTHONPATH:-}"
 
-#Run API
-# python3 app.py
+# Configure these in the shell or copy values from .env.example.
+: "${DB_PASSWORD:?DB_PASSWORD must be set}"
+: "${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}"
 
-# CUDA_VISIBLE_DEVICES=0, python3 Controller/IRESGController/train.py 
-
-export JWT_SECRET_KEY="This_is_my_sceret_key" #linux
-
-setx JWT_SECRET_KEY "This_is_my_sceret_key" #win
-$env:JWT_SECRET_KEY="This_is_my_sceret_key" #win
+uvicorn run:app --host 0.0.0.0 --port 8009

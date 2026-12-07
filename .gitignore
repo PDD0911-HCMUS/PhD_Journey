@@ -4,6 +4,9 @@
 *.pt
 *.zip
 *.txt
+!requirements.txt
+.env
+!.env.example
 *.pth
 
 # Datasets/VisualGenome

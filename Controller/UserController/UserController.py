@@ -1,193 +1,105 @@
-from Entities.schemas.user_schema import UserSchema
-from config import db
-from flask import request, jsonify, send_from_directory
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import select, insert
-import uuid
-import traceback
-from passlib.hash import bcrypt
-from flask_jwt_extended import create_access_token
-import Entities.entities as entity
-from .config_run import *
-from config import *
 from datetime import datetime, timedelta
+import traceback
+import uuid
+
+from passlib.hash import bcrypt
+from pydantic import BaseModel, Field
+
+from config import ConfigAPI, db
+import Entities.entities as entity
+from extensions import create_access_token
+from .config_run import access_token_time, login_failed, register_sucessful
+
+
+class LoginRequest(BaseModel):
+    user: str
+    password: str = Field(alias="pass")
+
+
+class RegisterRequest(BaseModel):
+    user_name: str = Field(alias="userName")
+    password: str = Field(alias="passWord")
+    full_name: str = Field(alias="fullName")
+
 
 class UserController:
-    def __init__(self):
-        pass
-
     @staticmethod
     def _hash_pass(raw_pass):
-        hash_pass = {}
         try:
-            hash = bcrypt.using(rounds=12).hash(raw_pass)
-            hash_pass['hash'] = hash
-            hash_pass['error'] = None
-            return hash_pass
-        except Exception as e:
-            hash_pass['hash'] = None
-            hash_pass['error'] = traceback.format_exc()
-            return hash_pass
+            return {"hash": bcrypt.using(rounds=12).hash(raw_pass), "error": None}
+        except Exception:
+            return {"hash": None, "error": traceback.format_exc()}
 
     @staticmethod
     def _verify_pass(raw_pass, hashed):
-        verify = {}
         try:
-            if(bcrypt.verify(raw_pass, hashed)):
-                verify['verified'] = True
-                verify['error'] = None
-            else:
-                verify['verified'] = False
-                verify['error'] = None
+            return {"verified": bcrypt.verify(raw_pass, hashed), "error": None}
+        except Exception:
+            return {"verified": None, "error": traceback.format_exc()}
 
-            return verify
-        except Exception as e:
-            verify['verified'] = None
-            verify['error'] = traceback.format_exc()
-
-            return verify
-        
     @staticmethod
     def _check_exist_user(user_name):
-        check_user = {}
         try:
-            USER = entity.User
-            user = db.session.query(USER).filter(USER.Username == user_name).first()
-            if not user:
-                check_user['data'] = None
-                check_user['exists'] = False
-                check_user['error'] = None
-            else:
-                check_user['data'] = user
-                check_user['exists'] = True
-                check_user['error'] = None
-            return check_user
-        except Exception as e:
-            check_user['data'] = None
-            check_user['exists'] = False
-            check_user['error'] = traceback.format_exc()
-    
-    def get_all_users(self):
-        try:
-            USER = entity.User
-            data = db.session.query(
-                USER.Username,
-                USER.Fullname,
-                USER.CreateAt,
-                USER.Activate
-            ).where(USER.Delete==False).all()
+            user = db.session.query(entity.User).filter(entity.User.Username == user_name).first()
+            return {"data": user, "exists": user is not None, "error": None}
+        except Exception:
+            return {"data": None, "exists": False, "error": traceback.format_exc()}
 
-            data = UserSchema(many=True).dump(data)
-            return jsonify(
-                Data = data,
-                Status = True, 
-                Msg = "Succesfull"
+    def login(self, data: LoginRequest):
+        try:
+            verified_user = self._check_exist_user(data.user)
+            if not verified_user["exists"]:
+                return {"Data": None, "Msg": login_failed, "Status": False}
+
+            user = verified_user["data"]
+            if not self._verify_pass(data.password, user.Password)["verified"]:
+                return {"Data": None, "Msg": login_failed, "Status": False}
+
+            role_id = uuid.UUID(user.RoleID[0])
+            role = db.session.query(entity.Role).filter(entity.Role.ID == role_id).first()
+            role_names = [role.RoleName] if role else []
+            claims = {"uid": str(user.ID), "roles": role_names}
+            access_token = create_access_token(
+                identity=user.ID,
+                additional_claims=claims,
+                expires_delta=timedelta(minutes=access_token_time),
             )
-        except Exception as e:
-            return jsonify(
-                Data = None,
-                Msg = traceback.format_exc(),
-                Status = False
-            )
-        
-    def create_user(self):
-        pass
+            response_data = {
+                "accessToken": access_token,
+                "tokenType": ConfigAPI.token_type,
+                "expires": access_token_time,
+                "user": {"id": str(user.ID), "fullName": user.Fullname, "role": role_names},
+            }
+            return {"Data": response_data, "Msg": "", "Status": True}
+        except Exception:
+            return {"Data": None, "Msg": traceback.format_exc(), "Status": False}
 
-    def update_user(self):
-        pass
-
-    def delete_user(self):
-        pass
-
-    def login(self):
+    def register(self, data: RegisterRequest):
         try:
-            data = request.get_json()
-            user_name = data['user']
-            raw_pass = data['pass']
+            if self._check_exist_user(data.user_name)["exists"]:
+                return {"Data": None, "Msg": "User already exists.", "Status": False}
 
-            verified_user = self._check_exist_user(user_name)
+            password = self._hash_pass(data.password)
+            if password["error"]:
+                return {"Data": None, "Msg": password["error"], "Status": False}
 
-            if(verified_user['exists'] == True): # -> Tồn tại người dùng -> kiểm tra mật khẩu
-                hashed_pass = verified_user['data'].Password
-                verify_pass = self._verify_pass(raw_pass=raw_pass, hashed=hashed_pass)
-                if(verify_pass['verified'] == True): # -> Mật khẩu đúng
-                    #TODO: Setup thông tin trả về: acccestoken, quyền, ....
-                    ROLE = entity.Role
-                    user = verified_user['data']
-                    role = db.session.query(ROLE).filter(ROLE.ID == user.RoleID[0]).first()
-                    claims = {
-                        "uid": user.ID,
-                        "roles": [role.RoleName]
-                    }
-                    access_token = create_access_token(identity=str(user.ID),
-                                 additional_claims=claims,
-                                 expires_delta=timedelta(minutes=access_token_time))
-                    
-                    respond_data = {
-                        "accessToken": access_token,
-                        "tokenType": ConfigAPI.token_type,
-                        "expires": access_token_time,
-                        "user": {
-                            "id": user.ID,
-                            "fullName": user.Fullname,
-                            "role": [role.RoleName]
-                        }
-                    }
+            role_id = db.session.query(entity.Role.ID).filter(entity.Role.RoleName == "admin").scalar()
+            if role_id is None:
+                return {"Data": None, "Msg": "Admin role was not found.", "Status": False}
 
-                    return jsonify(
-                        Data = respond_data,
-                        Msg = "",
-                        Status = True
-                    )
-                else: # -> Mật khẩu sai
-                    return jsonify(
-                        Data = None,
-                        Msg = login_failed,
-                        Status = False
-                    )
-            elif(verified_user['exists'] == False and verified_user['error'] == None ): # -> Người dùng không tồn tại 
-                return jsonify(
-                    Data = None,
-                    Msg = login_failed,
-                    Status = False
-                )
-
-        except Exception as e:
-            return jsonify(
-                Data = None,
-                Msg = traceback.format_exc(),
-                Status = False
-            )
-
-    def register(self):
-        try:
-            data = request.get_json()
-            user_name = data['userName']
-            password = self._hash_pass(data['passWord'])
-            full_name = data['fullName']
-            ROLE = entity.Role
-            role_id = db.session.query(ROLE.ID).filter(ROLE.RoleName=="admin").scalar() 
-
-            USER = entity.User
-            insert_user = USER(
-                ID = uuid.uuid4(),
-                Username = user_name,
-                Password = str(password['hash']),
-                Fullname = full_name,
-                RoleID = [str(role_id)],
-                CreateAt = datetime.now(),
-                Activate = True
+            insert_user = entity.User(
+                ID=uuid.uuid4(),
+                Username=data.user_name,
+                Password=password["hash"],
+                Fullname=data.full_name,
+                RoleID=[str(role_id)],
+                CreateAt=datetime.now(),
+                Activate=True,
+                Delete=False,
             )
             db.session.add(insert_user)
             db.session.commit()
-            return jsonify(
-                Data = None,
-                Msg = register_sucessful,
-                Status = True
-            )
-        except Exception as e:
-            return jsonify(
-                Data = None,
-                Msg = traceback.format_exc(),
-                Status = False
-            )
+            return {"Data": None, "Msg": register_sucessful, "Status": True}
+        except Exception:
+            db.session.rollback()
+            return {"Data": None, "Msg": traceback.format_exc(), "Status": False}
